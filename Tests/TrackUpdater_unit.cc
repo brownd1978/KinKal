@@ -7,6 +7,7 @@
 //    variance, and the scattering variance in ElementXing::materialEffects, and leaves the radiation terms unscaled
 //  - without a payload the material effects are bitwise identical to the unscaled sum (DetMaterial::energyLoss etc.)
 //  - MaterialUpdater computes the total-material scale from the track's active crossings and passes it to the xings
+//  - Track::configUpdated is called once per meta-iteration, after the updaters, with the track's copy of the configuration
 //
 #include "KinKal/Trajectory/LoopHelix.hh"
 #include "KinKal/Trajectory/CentralHelix.hh"
@@ -309,12 +310,74 @@ namespace {
   }
 }
 
+namespace {
+  // Track subclass recording the configUpdated calls, as a subclass caching a payload would
+  template <class KTRAJ> class HookTrack : public Track<KTRAJ> {
+    public:
+      using HITCOL = typename Track<KTRAJ>::HITCOL;
+      using EXINGCOL = typename Track<KTRAJ>::EXINGCOL;
+      HookTrack(Config const& cfg, BFieldMap const& bfield, KTRAJ const& seed, HITCOL& hits, EXINGCOL& xings) :
+        Track<KTRAJ>(cfg,bfield) { this->fit(hits,xings,seed); }
+      std::vector<double> temps_; // temperature of each call
+      std::vector<bool> found_; // whether the call had a MaterialScale payload
+      MaterialScale cached_; // most recent payload
+    protected:
+      void configUpdated(MetaIterConfig const& miconfig) override {
+        temps_.push_back(miconfig.temperature());
+        auto const* ms = miconfig.findUpdater<MaterialScale>();
+        found_.push_back(ms != nullptr);
+        if(ms != nullptr) cached_ = *ms;
+      }
+  };
+
+  void testConfigUpdated() {
+    using KTRAJ = LoopHelix;
+    DVEC sigmas(0.5, 0.5, 0.5, 0.5, 0.005, 0.5);
+    UniformBFieldMap bfield(VEC3(0.0,0.0,1.0));
+    KKTest::ToyMC<KTRAJ> toy(bfield,105.0,-1,3000.0,98765,40,true,true,0.25,0.511);
+    toy.setTolerance(1.0e-5);
+    auto updater = std::make_shared<TestUpdater<KTRAJ>>();
+    Config config = fitConfig(updater);
+    Config noupconfig = fitConfig(nullptr);
+    unsigned ntested(0);
+    for(unsigned ievt=0; ievt < 10 && ntested < 2; ++ievt){
+      typename KKTest::ToyMC<KTRAJ>::HITCOL hits;
+      typename KKTest::ToyMC<KTRAJ>::EXINGCOL xings;
+      ParticleTrajectory<KTRAJ> tptraj;
+      toy.simulateParticle(tptraj,hits,xings,true);
+      double tmid = tptraj.range().mid();
+      auto const& midhel = tptraj.nearestPiece(tmid);
+      KTRAJ seed(midhel.position4(tmid),midhel.momentum4(tmid),midhel.charge(),bfield.fieldVect(midhel.position3(tmid)),
+          TimeRange(hits.front()->time(),hits.back()->time()));
+      toy.createSeed(seed,sigmas,10.0);
+      HookTrack<KTRAJ> trk(config,bfield,seed,hits,xings);
+      if(!trk.fitStatus().usable()) continue;
+      ++ntested;
+      std::string elabel = "configUpdated event " + std::to_string(ievt);
+      check(trk.temps_.size() == config.schedule_.size(),elabel + " called once per meta-iteration");
+      bool ok(trk.temps_.size() == config.schedule_.size());
+      for(size_t imeta=0; ok && imeta < trk.temps_.size(); ++imeta){
+        bool upmeta = config.schedule_[imeta].temperature() == updaterTemp;
+        ok &= trk.temps_[imeta] == config.schedule_[imeta].temperature() && trk.found_[imeta] == upmeta;
+      }
+      check(ok,elabel + " payload present only in the updater meta-iteration");
+      check(sameScale(trk.cached_,testScale),elabel + " cached payload");
+      HookTrack<KTRAJ> nouptrk(noupconfig,bfield,seed,hits,xings);
+      bool none(nouptrk.temps_.size() == noupconfig.schedule_.size());
+      for(bool found : nouptrk.found_) none &= !found;
+      check(none && nouptrk.cached_.isDefault(),elabel + " no payload without the updater");
+    }
+    check(ntested == 2,"configUpdated has 2 usable fits in 10 events");
+  }
+}
+
 int main(int, char**) {
   testConfig();
   testFit(0.511,"electron");
   testFit(105.66,"muon");
   testMaterialUpdater(0.511,"electron");
   testMaterialUpdater(105.66,"muon");
+  testConfigUpdated();
   std::cout << (nfail == 0 ? "TrackUpdater test passed" : "TrackUpdater test FAILED: " + std::to_string(nfail) + " checks") << std::endl;
   return nfail == 0 ? 0 : 1;
 }
