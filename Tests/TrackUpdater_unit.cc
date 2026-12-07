@@ -1,12 +1,12 @@
 //
-// Test TrackUpdater and MaterialScale:
+// Test TrackUpdater and LamellarMaterialScale:
 //  - MetaIterConfig::replaceUpdater replaces a payload of the same type, and payload subclasses are distinct types
 //  - a TrackUpdater in a meta-iteration of the schedule is called exactly once per fit, at the start of that meta-iteration,
 //    with the track and that track's copy of the configuration
-//  - a MaterialScale payload it adds reaches the (Examples) StrawXings, and scales the ionization energy loss, its
+//  - a LamellarMaterialScale payload it adds reaches the (Examples) StrawXings, and scales the ionization energy loss, its
 //    variance, and the scattering variance in ElementXing::materialEffects, and leaves the radiation terms unscaled
 //  - without a payload the material effects are bitwise identical to the unscaled sum (DetMaterial::energyLoss etc.)
-//  - MaterialUpdater computes the total-material scale from the track's active crossings and passes it to the xings
+//  - LamellarMaterialUpdater computes the total-material scale from the track's active crossings and passes it to the xings
 //  - Track::configUpdated is called once per meta-iteration, after the updaters, with the track's copy of the configuration
 //
 #include "KinKal/Trajectory/LoopHelix.hh"
@@ -16,8 +16,8 @@
 #include "KinKal/Fit/Config.hh"
 #include "KinKal/Fit/Track.hh"
 #include "KinKal/Fit/TrackUpdater.hh"
-#include "KinKal/Fit/MaterialUpdater.hh"
-#include "KinKal/Detector/MaterialScale.hh"
+#include "KinKal/Fit/LamellarMaterialUpdater.hh"
+#include "KinKal/Detector/LamellarMaterialScale.hh"
 #include "KinKal/Examples/StrawXing.hh"
 #include "KinKal/Examples/SimpleWireHit.hh"
 #include "KinKal/Tests/ToyMC.hh"
@@ -36,15 +36,15 @@ namespace {
     if(!ok){ ++nfail; std::cout << "FAILED: " << what << std::endl; }
   }
 
-  struct OtherScale : public MaterialScale {}; // a distinct payload type
+  struct OtherScale : public LamellarMaterialScale {}; // a distinct payload type
 
-  const MaterialScale testScale{2.0,3.0,4.0}; // distinct values, so any mixup of the factors is detected
-  bool sameScale(MaterialScale const& a, MaterialScale const& b) {
+  const LamellarMaterialScale testScale{2.0,3.0,4.0}; // distinct values, so any mixup of the factors is detected
+  bool sameScale(LamellarMaterialScale const& a, LamellarMaterialScale const& b) {
     return a.ionization_eloss_ == b.ionization_eloss_ && a.ionization_elossvar_ == b.ionization_elossvar_ && a.scatvar_ == b.scatvar_;
   }
   const double updaterTemp(0.0); // temperature of the meta-iteration with the updater
 
-  // test updater: records its calls, and adds a fixed MaterialScale payload
+  // test updater: records its calls, and adds a fixed LamellarMaterialScale payload
   template <class KTRAJ> class TestUpdater : public TrackUpdater<KTRAJ> {
     public:
       void update(Track<KTRAJ> const& track, MetaIterConfig& miconfig) const override {
@@ -69,14 +69,14 @@ namespace {
   void testConfig() {
     MetaIterConfig miconfig(1.0);
     miconfig.addUpdater(StrawXingConfig(0.3,5.0,10.0,true));
-    miconfig.replaceUpdater(MaterialScale{1.5,1.0,1.0});
+    miconfig.replaceUpdater(LamellarMaterialScale{1.5,1.0,1.0});
     miconfig.replaceUpdater(testScale);
     check(miconfig.nUpdaters() == 2,"replaceUpdater replaces a payload of the same type");
-    auto const* mscale = miconfig.findUpdater<MaterialScale>();
+    auto const* mscale = miconfig.findUpdater<LamellarMaterialScale>();
     check(mscale != nullptr && sameScale(*mscale,testScale),"replaced payload found");
-    check(miconfig.findUpdater<OtherScale>() == nullptr,"a MaterialScale subclass is a distinct payload type");
+    check(miconfig.findUpdater<OtherScale>() == nullptr,"a LamellarMaterialScale subclass is a distinct payload type");
     check(miconfig.findUpdater<StrawXingConfig>() != nullptr,"other payloads kept");
-    check(MaterialScale().isDefault() && !testScale.isDefault(),"MaterialScale default");
+    check(LamellarMaterialScale().isDefault() && !testScale.isDefault(),"LamellarMaterialScale default");
   }
 
   Config fitConfig(std::shared_ptr<const TrackUpdater<LoopHelix>> const& updater) {
@@ -101,7 +101,7 @@ namespace {
   }
 
   // the material effects computed from the material crossings directly, with the given scale
-  template <class KTRAJ> void expectedEffects(ElementXing<KTRAJ> const& xing, MaterialScale const& ms, double& dmom, double& paravar, double& perpvar) {
+  template <class KTRAJ> void expectedEffects(ElementXing<KTRAJ> const& xing, LamellarMaterialScale const& ms, double& dmom, double& paravar, double& perpvar) {
     auto const& ref = xing.referenceTrajectory();
     double E = ref.energy(), mom = ref.momentum(), mass = ref.mass();
     double dE(0.0), dEVar(0.0), scatvar(0.0);
@@ -116,7 +116,7 @@ namespace {
     perpvar = scatvar*mom*mom;
   }
 
-  // the material effects as computed before MaterialScale existed (total energy loss and variance per material)
+  // the material effects as computed before LamellarMaterialScale existed (total energy loss and variance per material)
   template <class KTRAJ> void unscaledEffects(ElementXing<KTRAJ> const& xing, double& dmom, double& paravar, double& perpvar) {
     auto const& ref = xing.referenceTrajectory();
     double E = ref.energy(), mom = ref.momentum(), mass = ref.mass();
@@ -243,18 +243,18 @@ namespace {
 }
 
 namespace {
-  // MaterialUpdater that records the scale it passes in the configuration
-  template <class KTRAJ> class RecordingMaterialUpdater : public MaterialUpdater<KTRAJ> {
+  // LamellarMaterialUpdater that records the scale it passes in the configuration
+  template <class KTRAJ> class RecordingMaterialUpdater : public LamellarMaterialUpdater<KTRAJ> {
     public:
-      using MaterialUpdater<KTRAJ>::MaterialUpdater;
+      using LamellarMaterialUpdater<KTRAJ>::LamellarMaterialUpdater;
       void update(Track<KTRAJ> const& track, MetaIterConfig& miconfig) const override {
-        MaterialUpdater<KTRAJ>::update(track,miconfig);
-        auto const* ms = miconfig.findUpdater<MaterialScale>();
+        LamellarMaterialUpdater<KTRAJ>::update(track,miconfig);
+        auto const* ms = miconfig.findUpdater<LamellarMaterialScale>();
         found_ = ms != nullptr;
         if(found_) scale_ = *ms;
         ++ncalls_;
       }
-      mutable MaterialScale scale_;
+      mutable LamellarMaterialScale scale_;
       mutable bool found_ = false;
       mutable unsigned ncalls_ = 0;
   };
@@ -265,9 +265,9 @@ namespace {
     UniformBFieldMap bfield(VEC3(0.0,0.0,1.0));
     KKTest::ToyMC<KTRAJ> toy(bfield,105.0,-1,3000.0,123421,40,true,true,0.25,mass);
     toy.setTolerance(1.0e-5);
-    MaterialUpdaterConfig muconfig;
+    LamellarMaterialUpdaterConfig muconfig;
     auto updater = std::make_shared<RecordingMaterialUpdater<KTRAJ>>(muconfig);
-    MaterialUpdaterConfig bigconfig; bigconfig.minxings_ = 100000;
+    LamellarMaterialUpdaterConfig bigconfig; bigconfig.minxings_ = 100000;
     auto bigupdater = std::make_shared<RecordingMaterialUpdater<KTRAJ>>(bigconfig);
     Config config = fitConfig(updater);
     Config bigcfg = fitConfig(bigupdater);
@@ -285,7 +285,7 @@ namespace {
       Track<KTRAJ> trk(config,bfield,seed,hits,xings);
       if(!trk.fitStatus().usable()) continue;
       ++ntested;
-      std::string elabel = label + " MaterialUpdater event " + std::to_string(ievt);
+      std::string elabel = label + " LamellarMaterialUpdater event " + std::to_string(ievt);
       auto const& ms = updater->scale_;
       check(updater->found_,elabel + " payload set");
       // many thin crossings: the total MPV + 0.62 xi_T exceeds the sum of the Moyal means, the total width exceeds the
@@ -295,9 +295,9 @@ namespace {
       for(auto const& exing : trk.exings()) same &= sameScale(exing->materialScale(),ms);
       check(same,elabel + " xings have the updater scale");
       // the scale is that of the material summary of the track
-      MaterialSummary summary;
+      LamellarMaterialSummary summary;
       auto rescale = updater->materialScale(trk,config.schedule_.back(),summary);
-      auto rescale2 = MaterialUpdater<KTRAJ>::materialScale(summary,muconfig);
+      auto rescale2 = LamellarMaterialUpdater<KTRAJ>::materialScale(summary,muconfig);
       check(sameScale(rescale,rescale2),elabel + " static scale");
       check(summary.nxings_ > muconfig.minxings_ && summary.scatfrac_ > 0.0 && summary.scatfrac_ < 1.0,elabel + " summary");
       check(std::fabs(rescale.ionization_eloss_/ms.ionization_eloss_-1.0) < 0.05,elabel + " scale stable");
@@ -306,7 +306,7 @@ namespace {
       check(bigupdater->found_ && bigupdater->scale_.isDefault(),elabel + " default scale below minxings");
       if(ntested == 1) std::cout << elabel << " nxings " << summary.nxings_ << " xi_T " << summary.matsum_.xi() << " : " << ms << std::endl;
     }
-    check(ntested == 3,label + " MaterialUpdater has 3 usable fits in 10 events");
+    check(ntested == 3,label + " LamellarMaterialUpdater has 3 usable fits in 10 events");
   }
 }
 
@@ -319,12 +319,12 @@ namespace {
       HookTrack(Config const& cfg, BFieldMap const& bfield, KTRAJ const& seed, HITCOL& hits, EXINGCOL& xings) :
         Track<KTRAJ>(cfg,bfield) { this->fit(hits,xings,seed); }
       std::vector<double> temps_; // temperature of each call
-      std::vector<bool> found_; // whether the call had a MaterialScale payload
-      MaterialScale cached_; // most recent payload
+      std::vector<bool> found_; // whether the call had a LamellarMaterialScale payload
+      LamellarMaterialScale cached_; // most recent payload
     protected:
       void configUpdated(MetaIterConfig const& miconfig) override {
         temps_.push_back(miconfig.temperature());
-        auto const* ms = miconfig.findUpdater<MaterialScale>();
+        auto const* ms = miconfig.findUpdater<LamellarMaterialScale>();
         found_.push_back(ms != nullptr);
         if(ms != nullptr) cached_ = *ms;
       }

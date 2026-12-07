@@ -1,9 +1,10 @@
-#ifndef KinKal_MaterialUpdater_hh
-#define KinKal_MaterialUpdater_hh
+#ifndef KinKal_LamellarMaterialUpdater_hh
+#define KinKal_LamellarMaterialUpdater_hh
 //
-//  TrackUpdater implementing track-level material corrections (see TrackUpdater.hh and Detector/MaterialScale.hh).
-//  The ionization energy loss (Landau) and multiple scattering distributions of many thin material crossings don't add:
-//  the most probable loss, its width, and the scattering width of the total are not the sums of the per-crossing values.
+//  TrackUpdater implementing track-level corrections for the non-additive effects of a material divided into many thin
+//  layers (lamellae), such as the straws of a tracker (see TrackUpdater.hh and Detector/LamellarMaterialScale.hh).
+//  The ionization energy loss (Landau) and multiple scattering distributions of many thin layers don't add:
+//  the most probable loss, its width, and the scattering width of the total are not the sums of the per-layer values.
 //  This updater sums the material of the selected crossings of the track (MatEnv::MaterialSum), and computes the
 //  factors scaling the per-crossing values so that their sums equal the values for the total material:
 //
@@ -18,41 +19,41 @@
 //  the mean of a Gaussian fit to the Landau core; k_w = 1.72 is the sigma of that fit (FWHM = 4.02 xi).
 //  The (truncated) radiation energy loss mean and variance are additive, so are not scaled.
 //
-//  The scale is stored as a SCALE (MaterialScale or a subclass) payload in the track's copy of the meta-iteration
+//  The scale is stored as a SCALE (LamellarMaterialScale or a subclass) payload in the track's copy of the meta-iteration
 //  configuration; the ElementXings that read that payload type (ElementXing::findMaterialScale<SCALE>) apply it.
 //  If fewer than minxings_ crossings are selected the scale is the default (no scaling).
 //  Subclasses select the crossings and the scattering fraction of the total by overriding materialXings and scatterFraction;
 //  by default all active crossings with material are used, with the scattering fraction of the first selected material.
 //
 #include "KinKal/Fit/TrackUpdater.hh"
-#include "KinKal/Fit/MaterialUpdaterConfig.hh"
+#include "KinKal/Fit/LamellarMaterialUpdaterConfig.hh"
 #include "KinKal/Fit/Track.hh"
 #include "KinKal/Fit/MetaIterConfig.hh"
 #include "KinKal/Detector/ElementXing.hh"
 #include "KinKal/Detector/MaterialXing.hh"
-#include "KinKal/Detector/MaterialScale.hh"
+#include "KinKal/Detector/LamellarMaterialScale.hh"
 #include "KinKal/MatEnv/MaterialSum.hh"
 #include <cmath>
 #include <iostream>
 #include <vector>
 namespace KinKal {
-  // summary of the selected material of a track
-  struct MaterialSummary {
+  // summary of the selected layered material crossed by a track
+  struct LamellarMaterialSummary {
     unsigned nxings_ = 0; // number of selected element crossings
     double scatfrac_ = -1.0; // scattering fraction used for the total material
     MatEnv::MaterialSum matsum_; // sums over the material crossings of the selected element crossings
     double totalScatterVar() const { return matsum_.scatterVar(scatfrac_); } // Lynch-Dahl variance of the total
   };
 
-  template <class KTRAJ, class SCALE=MaterialScale> class MaterialUpdater : public TrackUpdater<KTRAJ> {
+  template <class KTRAJ, class SCALE=LamellarMaterialScale> class LamellarMaterialUpdater : public TrackUpdater<KTRAJ> {
     public:
       using EXING = ElementXing<KTRAJ>;
-      explicit MaterialUpdater(MaterialUpdaterConfig const& config) : config_(config) {}
+      explicit LamellarMaterialUpdater(LamellarMaterialUpdaterConfig const& config) : config_(config) {}
       void update(Track<KTRAJ> const& track, MetaIterConfig& miconfig) const override;
       // sum the selected material of the track and compute the scale; also used for diagnostics
-      SCALE materialScale(Track<KTRAJ> const& track, MetaIterConfig const& miconfig, MaterialSummary& summary) const;
+      SCALE materialScale(Track<KTRAJ> const& track, MetaIterConfig const& miconfig, LamellarMaterialSummary& summary) const;
       // the scale for a given material summary
-      static SCALE materialScale(MaterialSummary const& summary, MaterialUpdaterConfig const& config);
+      static SCALE materialScale(LamellarMaterialSummary const& summary, LamellarMaterialUpdaterConfig const& config);
       auto const& config() const { return config_; }
     protected:
       // select an element crossing: return its material crossings, or nullptr to skip it. buffer can hold material
@@ -61,19 +62,19 @@ namespace KinKal {
       // scattering fraction of the total material, called for the first selected element crossing with its material crossings
       virtual double scatterFraction(EXING const& exing, MaterialXingCol const& mxings) const;
     private:
-      MaterialUpdaterConfig config_;
+      LamellarMaterialUpdaterConfig config_;
   };
 
-  template <class KTRAJ, class SCALE> MaterialXingCol const* MaterialUpdater<KTRAJ,SCALE>::materialXings(EXING const& exing,
+  template <class KTRAJ, class SCALE> MaterialXingCol const* LamellarMaterialUpdater<KTRAJ,SCALE>::materialXings(EXING const& exing,
       MetaIterConfig const&, MaterialXingCol&) const {
     return exing.active() ? &exing.matXings() : nullptr;
   }
 
-  template <class KTRAJ, class SCALE> double MaterialUpdater<KTRAJ,SCALE>::scatterFraction(EXING const&, MaterialXingCol const& mxings) const {
+  template <class KTRAJ, class SCALE> double LamellarMaterialUpdater<KTRAJ,SCALE>::scatterFraction(EXING const&, MaterialXingCol const& mxings) const {
     return mxings.front().dmat_.scatterFraction();
   }
 
-  template <class KTRAJ, class SCALE> SCALE MaterialUpdater<KTRAJ,SCALE>::materialScale(MaterialSummary const& summary, MaterialUpdaterConfig const& config) {
+  template <class KTRAJ, class SCALE> SCALE LamellarMaterialUpdater<KTRAJ,SCALE>::materialScale(LamellarMaterialSummary const& summary, LamellarMaterialUpdaterConfig const& config) {
     SCALE scale;
     auto const& ms = summary.matsum_;
     if(summary.nxings_ >= config.minxings_ && ms.xi() > 0.0){
@@ -88,9 +89,9 @@ namespace KinKal {
     return scale;
   }
 
-  template <class KTRAJ, class SCALE> SCALE MaterialUpdater<KTRAJ,SCALE>::materialScale(Track<KTRAJ> const& track,
-      MetaIterConfig const& miconfig, MaterialSummary& summary) const {
-    summary = MaterialSummary();
+  template <class KTRAJ, class SCALE> SCALE LamellarMaterialUpdater<KTRAJ,SCALE>::materialScale(Track<KTRAJ> const& track,
+      MetaIterConfig const& miconfig, LamellarMaterialSummary& summary) const {
+    summary = LamellarMaterialSummary();
     MaterialXingCol buffer;
     for(auto const& exing : track.exings()){
       buffer.clear();
@@ -105,17 +106,17 @@ namespace KinKal {
     return materialScale(summary,config_);
   }
 
-  template <class KTRAJ, class SCALE> void MaterialUpdater<KTRAJ,SCALE>::update(Track<KTRAJ> const& track, MetaIterConfig& miconfig) const {
-    MaterialSummary summary;
+  template <class KTRAJ, class SCALE> void LamellarMaterialUpdater<KTRAJ,SCALE>::update(Track<KTRAJ> const& track, MetaIterConfig& miconfig) const {
+    LamellarMaterialSummary summary;
     auto scale = materialScale(track,miconfig,summary);
     // always replace, so that a default scale resets any previous one
     miconfig.replaceUpdater(scale);
     if(config_.diag_ > 0){
       auto const& ms = summary.matsum_;
-      std::cout << "MaterialUpdater meta-iteration temperature " << miconfig.temperature() << " nxings " << summary.nxings_
+      std::cout << "LamellarMaterialUpdater meta-iteration temperature " << miconfig.temperature() << " nxings " << summary.nxings_
         << " xi_T " << ms.xi() << " sum MPV " << ms.sumMPV() << " MPV corr " << ms.landauMPV()-ms.sumMPV() << " sum Eloss " << ms.sumELoss()
         << " sum Var " << ms.sumELossVar() << " sum scatvar " << ms.sumScatterVar() << " total scatvar " << summary.totalScatterVar()
-        << " F_T " << summary.scatfrac_ << " : " << static_cast<MaterialScale const&>(scale) << std::endl;
+        << " F_T " << summary.scatfrac_ << " : " << static_cast<LamellarMaterialScale const&>(scale) << std::endl;
     }
   }
 }
