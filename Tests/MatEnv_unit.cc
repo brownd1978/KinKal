@@ -91,7 +91,8 @@ int main(int argc, char **argv) {
   dmconf.elossmode_ = MatEnv::DetMaterial::moyalmean;
   dmconf.scatterfrac_solid_ = 0.995;
   dmconf.scatterfrac_gas_ = 0.999;
-  dmconf.ebrehmsfrac_ = 0.04;
+  dmconf.ebrehmsfrac_mean_ = 0.04;
+  dmconf.ebrehmsfrac_var_ = 0.03; // different from the mean cutoff, to test that each moment uses its own
 
   MatDBInfo matdbinfo(sfinder,dmconf);
   const std::shared_ptr<DetMaterial> dmat = matdbinfo.findDetMaterial(matname);
@@ -142,9 +143,10 @@ int main(int argc, char **argv) {
     // so both the mean and the variance of the radiated energy are linear in the path length (in radiation lengths),
     // with coefficients the integrals of y and y^2 times the low-y photon spectrum (4/3 - 4y/3 + y^2)/y
     {
-      double ymax = dmconf.ebrehmsfrac_;
+      double ymax = dmconf.ebrehmsfrac_mean_;
+      double yvmax = dmconf.ebrehmsfrac_var_;
       double cmean = 4.0*ymax/3.0 - 2.0*pow(ymax,2)/3.0 + pow(ymax,3)/3.0;
-      double cvar = 2.0*pow(ymax,2)/3.0 - 4.0*pow(ymax,3)/9.0 + pow(ymax,4)/4.0;
+      double cvar = 2.0*pow(yvmax,2)/3.0 - 4.0*pow(yvmax,3)/9.0 + pow(yvmax,4)/4.0;
       double rmom(100.0), rlen(thickness);
       double emass = DetMaterial::e_mass_;
       double loss1 = dmat->radiationEnergyLoss(rmom,rlen,emass);
@@ -156,7 +158,7 @@ int main(int argc, char **argv) {
       bool ok = close(loss1,-rmom*x0frac*cmean) && close(var1,rmom*rmom*x0frac*cvar) &&
         close(loss2,2*loss1) && close(var2,2*var1) &&
         dmat->radiationEnergyLoss(rmom,rlen,105.66) == 0.0 && dmat->radiationEnergyLossVar(rmom,rlen,105.66) == 0.0;
-      cout << "radiation moments for " << rlen << " mm (" << x0frac << " X0), p = " << rmom << " MeV/c, ymax " << ymax
+      cout << "radiation moments for " << rlen << " mm (" << x0frac << " X0), p = " << rmom << " MeV/c, ymax mean " << ymax << " var " << yvmax
         << ": mean " << loss1 << " MeV, sigma " << sqrt(var1) << " MeV " << (ok ? "OK" : "FAILED") << endl;
       if(!ok){
         cout << "radiation moments failed: expected mean " << -rmom*x0frac*cmean << " var " << rmom*rmom*x0frac*cvar

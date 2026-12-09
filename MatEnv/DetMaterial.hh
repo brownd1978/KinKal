@@ -143,8 +143,8 @@ namespace MatEnv {
       static const double _alpha; // fine structure constant
       energylossmode _elossmode;
       double _scatterfrac; // fraction of scattering distribution to include in RMS
-      double _erad; // bremsstrahlong fractional energy loss scale
-      double _eradvar; // bremsstrahlong fractional energy loss variance scale (linear in path length)
+      double _erad; // bremsstrahlong fractional energy loss scale (uses the mean cutoff)
+      double _eradvar; // bremsstrahlong fractional energy loss variance scale, linear in path length (uses the variance cutoff)
       //
       //  Specific data for this material
       //
@@ -211,7 +211,12 @@ namespace MatEnv {
     DetMaterial::energylossmode elossmode_ = DetMaterial::moyalmean; // ionization energy loss mode
     double scatterfrac_solid_ = 0.995; // scattering angle fraction cutoff for computing RMS in solids
     double scatterfrac_gas_ = 0.999; // scattering angle fraction cutoff for computing RMS in gases
-    double ebrehmsfrac_ = 0.04; // electron Brehmsstrahlung energy fraction cutoff
+    // electron Brehmsstrahlung photon energy fraction cutoffs (y = k/E < ymax) used for the truncated radiation energy
+    // loss mean and variance. They can differ: the effective cutoff applied by track reconstruction (radiation that
+    // the fit absorbs vs. radiation that produces a kink and is rejected or fit separately) is not a sharp cut in y,
+    // so it affects the different moments of the photon spectrum differently.
+    double ebrehmsfrac_mean_ = 0.04; // cutoff for the mean radiation energy loss
+    double ebrehmsfrac_var_ = 0.04; // cutoff for the radiation energy loss variance
   };
 
 }

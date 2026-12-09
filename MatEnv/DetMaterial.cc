@@ -77,13 +77,15 @@ namespace MatEnv {
     } else {
       _scatterfrac = dmconf.scatterfrac_solid_;
     }
-    // compute the sum radiated photons*energy for the given cuttoff
-    double ymax = dmconf.ebrehmsfrac_;
+    // compute the sum radiated photons*energy for the given cuttoff. The mean and variance use separate cutoffs, as the
+    // effective cutoff applied by track reconstruction is not a sharp cut in y (see DetMaterialConfig)
+    double ymax = dmconf.ebrehmsfrac_mean_;
     // energy loss through 1 radiation length of this material
     _erad = (_density/_radthick)*(4.0*ymax/3.0 -2.0*pow(ymax,2)/3.0 + pow(ymax,3)/3.0); // energy loss per radiation length per MeV
     // photon emission is a compound Poisson process, so the variance of the energy radiated below the cutoff is the
     // integral of y^2 times the photon spectrum, and is linear in the path length (in radiation lengths), like the mean
-    _eradvar = (_density/_radthick)*(2.0*pow(ymax,2)/3.0 - 4.0*pow(ymax,3)/9.0 + pow(ymax,4)/4.0); // energy variance per radiation length per MeV^2
+    double yvmax = dmconf.ebrehmsfrac_var_;
+    _eradvar = (_density/_radthick)*(2.0*pow(yvmax,2)/3.0 - 4.0*pow(yvmax,3)/9.0 + pow(yvmax,4)/4.0); // energy variance per radiation length per MeV^2
   }
 
   DetMaterial::~DetMaterial()
